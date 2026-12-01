@@ -157,6 +157,9 @@
     'carto-dark': { label: 'Dark', tiles: carto('dark_all'), attribution: CARTO },
     'carto-voyager': { label: 'Voyager', tiles: carto('rastertiles/voyager'), attribution: CARTO },
     'osm': { label: 'OpenStreetMap', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attribution: OSM },
+    'satellite': { label: 'Satellite (S2 2016)',
+      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
+      attribution: '<a href="https://s2maps.eu">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017)' },
     'none': { label: 'None' },
   };
 
@@ -432,7 +435,7 @@
     for (const [k, b] of Object.entries(BASEMAPS)) {
       if (!b.tiles) continue;
       sources['bm-' + k] = { type: 'raster', tiles: b.tiles, tileSize: 256, maxzoom: 19, attribution: b.attribution };
-      layers.push({ id: 'bm-' + k, type: 'raster', source: 'bm-' + k, layout: { visibility: k === 'carto-light' ? 'visible' : 'none' } });
+      layers.push({ id: 'bm-' + k, type: 'raster', source: 'bm-' + k, layout: { visibility: k === 'satellite' ? 'visible' : 'none' } });
     }
     return { version: 8, sources, layers };
   }

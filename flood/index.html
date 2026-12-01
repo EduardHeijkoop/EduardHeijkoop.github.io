@@ -151,10 +151,19 @@
     map = new maplibregl.Map({
       container: 'map',
       style: { version: 8, projection: { type: 'globe' },
-        sources: { carto: { type: 'raster', tileSize: 256, maxzoom: 19, attribution: ATTR,
-          tiles: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`) } },
-        layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#d4dadc' } },
-                 { id: 'carto', type: 'raster', source: 'carto' }] },
+        sources: {
+          sat: { type: 'raster', tileSize: 256, maxzoom: 14,
+            tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
+            attribution: '<a href="https://s2maps.eu">Sentinel-2 cloudless - https://s2maps.eu</a> by ' +
+              '<a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017)' },
+        },
+        layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b1524' } },
+                 { id: 'sat', type: 'raster', source: 'sat' }] },
+      // style: { version: 8, projection: { type: 'globe' },
+      //   sources: { carto: { type: 'raster', tileSize: 256, maxzoom: 19, attribution: ATTR,
+      //     tiles: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`) } },
+      //   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#d4dadc' } },
+      //            { id: 'carto', type: 'raster', source: 'carto' }] },
       center: [mean(lons), Math.max(-30, Math.min(30, mean(lats)))],
       // globe diameter ~ 75 % of the shorter screen side
       zoom: Math.max(0, Math.log2(0.75 * Math.min(innerWidth, innerHeight) * Math.PI / 512)),
