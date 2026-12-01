@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coastal flood viewer</title>
+<!--
+  Static SFINCS flood viewer (GitHub Pages + Cloudflare R2): viewer.html?site=<site id from sites.json>.
+  The data address is set in config.js. Local testing: viewer.html?site=mumbai&data=http://localhost:8001/
+-->
+<script src="config.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font: 13px/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1f2933; }
+  #app { display: flex; height: 100vh; height: 100dvh; }
+  #side { width: 270px; flex: none; padding: 14px 16px 20px; overflow-y: auto; background: #f6f7f9; border-right: 1px solid #dde1e6; box-sizing: border-box; }
+  #side h1 { font-size: 15px; margin: 0 0 2px; }
+  #home { display: inline-block; margin-bottom: 10px; color: #1c6dd0; text-decoration: none; }
+  #home:hover { text-decoration: underline; }
+  #side .sub { color: #66707c; margin-bottom: 6px; }
+  #side h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #66707c; margin: 16px 0 6px; }
+  #side label.f { display: block; margin: 7px 0 2px; color: #3e4c59; }
+  #side label.c { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; cursor: pointer; }
+  #side label.c input { margin: 2px 0 0; }
+  .row { display: flex; gap: 8px; } .row > div { flex: 1; min-width: 0; }
+  #side select, #side input[type=number] { width: 100%; box-sizing: border-box; padding: 5px 6px; border: 1px solid #c5ccd3; border-radius: 4px; font: inherit; background: #fff; }
+  #side select:disabled { color: #8a949e; background: #eef0f2; }
+  #side input[type=range] { width: 100%; }
+  #side input.bad { border-color: #d64545; color: #d64545; }
+  button.plain { padding: 5px 10px; border: 1px solid #c5ccd3; border-radius: 4px; background: #fff; cursor: pointer; font: inherit; }
+  button.plain:hover { background: #eef1f4; }
+  #reset-view { margin-top: 14px; }
+  #status { color: #66707c; margin-top: 12px; min-height: 1.4em; }
+  #status.err { color: #b42318; }
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  #map { flex: 1; min-height: 0; }
+  #legends { position: absolute; right: 10px; bottom: 88px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+  .legend { background: rgba(255,255,255,.92); border-radius: 6px; padding: 6px 9px 4px; box-shadow: 0 1px 4px rgba(0,0,0,.15); width: 190px; }
+  .legend .t { font-weight: 600; font-size: 12px; margin-bottom: 4px; }
+  .legend .bar { height: 10px; border-radius: 2px; }
+  .legend .ticks { display: flex; justify-content: space-between; font-size: 11px; color: #3e4c59; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #timebar { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-top: 1px solid #dde1e6; background: #fff; }
+  #timebar .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #timebar .ends { display: flex; justify-content: space-between; font-size: 11px; color: #66707c; }
+  #time { width: 100%; margin: 0; }
+  #play { width: 38px; height: 34px; border: 1px solid #c5ccd3; border-radius: 6px; background: #fff; font-size: 15px; cursor: pointer; flex: none; }
+  #play:hover { background: #eef1f4; }
+  #time-label { width: 128px; flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
+  #fps { width: 80px; flex: none; padding: 5px; border: 1px solid #c5ccd3; border-radius: 4px; font: inherit; background: #fff; }
+  #loading { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: rgba(31,41,51,.85); color: #fff; padding: 4px 10px; border-radius: 12px; font-size: 12px; display: none; }
+  #popup { position: fixed; left: 320px; top: 70px; width: 600px; height: 360px; min-width: 300px; min-height: 220px; display: none; flex-direction: column;
+           background: #fff; border: 1px solid #b8c0c8; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.25); resize: both; overflow: hidden; z-index: 20; }
+  #popup-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 7px 12px; background: #eef1f4; border-bottom: 1px solid #dde1e6; cursor: move; user-select: none; font-weight: 600; touch-action: none; }
+  #popup-close { border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+  #popup-close:hover { background: #d9dee3; }
+  #popup-graph { flex: 1; min-height: 0; }
+  #menu { display: none; }
+  .maplibregl-popup-content { padding: 5px 8px; font-size: 12px; }
+  @media (max-width: 760px) {
+    #side { position: absolute; z-index: 10; top: 0; bottom: 0; left: 0; transform: translateX(-100%); transition: transform .2s; box-shadow: 2px 0 12px rgba(0,0,0,.2); }
+    #side.open { transform: none; }
+    #menu { display: block; position: absolute; z-index: 5; left: 10px; top: 10px; }
+    #time-label { width: 96px; font-size: 12px; }
+    #fps { display: none; }
+    #popup { left: 8px !important; right: 8px; width: auto !important; top: 60px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <a id="home" href="index.html">&larr; All locations</a>
+    <h1 id="title">Coastal flood viewer</h1>
+    <div class="sub">SFINCS water depth</div>
+    <h2>Sea level rise</h2>
+    <label class="f" for="scenario">Scenario</label><select id="scenario"></select>
+    <label class="f" for="year">Year</label><select id="year"></select>
+    <h2>Topography</h2>
+    <label class="c"><input type="checkbox" id="topo-show" checked> Show topography</label>
+    <label class="f" for="topo-cmap">Colour scheme</label><select id="topo-cmap"></select>
+    <div class="row">
+      <div><label class="f" for="topo-min">Min (m)</label><input type="number" id="topo-min" step="any"></div>
+      <div><label class="f" for="topo-max">Max (m)</label><input type="number" id="topo-max" step="any"></div>
+    </div>
+    <label class="f" for="topo-opacity">Opacity</label><input type="range" id="topo-opacity" min="0" max="1" step="0.05" value="0.85">
+    <h2>Water depth</h2>
+    <label class="f" for="depth-cmap">Colour scheme</label><select id="depth-cmap"></select>
+    <div class="row">
+      <div><label class="f" for="depth-min">Min (m)</label><input type="number" id="depth-min" step="any"></div>
+      <div><label class="f" for="depth-max">Max (m)</label><input type="number" id="depth-max" step="any"></div>
+    </div>
+    <label class="f" for="depth-opacity">Opacity</label><input type="range" id="depth-opacity" min="0" max="1" step="0.05" value="0.9">
+    <h2>Ancillary layers</h2>
+    <label class="c"><input type="checkbox" id="tide-show"> Water level points (MSL + tide + surge)</label>
+    <h2>Basemap</h2>
+    <select id="basemap"></select>
+    <button class="plain" id="reset-view">Reset view</button>
+    <div id="status"></div>
+  </aside>
+  <main id="main">
+    <div id="map"></div>
+    <button class="plain" id="menu">&#9776; Layers</button>
+    <div id="loading">Loading…</div>
+    <div id="legends">
+      <div class="legend" id="legend-topo"><div class="t">Elevation (m)</div><div class="bar"></div><div class="ticks"></div></div>
+      <div class="legend" id="legend-depth"><div class="t">Water depth (m)</div><div class="bar"></div><div class="ticks"></div></div>
+    </div>
+    <div id="timebar">
+      <button id="play" title="Play / pause (space)">&#9654;</button>
+      <div id="time-label"></div>
+      <div class="grow">
+        <input type="range" id="time" min="0" max="0" step="1" value="0" aria-label="Time step">
+        <div class="ends"><span id="t-start"></span><span id="t-end"></span></div>
+      </div>
+      <select id="fps" title="Playback speed">
+        <option value="1">1 fps</option><option value="2">2 fps</option><option value="5" selected>5 fps</option>
+        <option value="10">10 fps</option>
+      </select>
+    </div>
+  </main>
+</div>
+<div id="popup">
+  <div id="popup-head"><span id="popup-title"></span><button id="popup-close" title="Close">&times;</button></div>
+  <div id="popup-graph"></div>
+</div>
+<canvas id="cv-topo" width="1" height="1" style="display:none"></canvas>
+<canvas id="cv-depth" width="1" height="1" style="display:none"></canvas>
+
+<script>
+(() => {
+  'use strict';
+  const PLOTLY_URL = 'https://unpkg.com/plotly.js-dist-min@4.3.1/plotly.min.js';
+  const MAX_FRAMES = 16;            // decoded frames kept in memory (about 2 bytes per pixel each)
+  const PREFETCH = 3;               // frames fetched ahead of the current one
+
+  const params = new URLSearchParams(location.search);
+  let root = params.get('data') || (window.FLOOD_CONFIG || {}).dataRoot || './data/';
+  if (!root.endsWith('/')) root += '/';
+  const site = params.get('site');
+  const home = 'index.html' + (params.get('data') ? '?data=' + encodeURIComponent(params.get('data')) : '');
+  if (!site || !/^[A-Za-z0-9-]+$/.test(site)) { location.replace(home); return; }
+  const BASE = new URL(root + site + '/', location.href).href;
+
+  const $ = id => document.getElementById(id);
+  const S = {
+    index: null, run: null, t: 0, playing: false, token: 0, map: null,
+    frames: new Map(), inflight: new Map(), topo: new Map(), tide: new Map(), luts: {},
+    depthFrame: null, topoData: null, images: {},
+  };
+
+  const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const CARTO = OSM + ' &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  const carto = path => ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/${path}/{z}/{x}/{y}@2x.png`);
+  const BASEMAPS = {
+    'carto-light': { label: 'Light', tiles: carto('light_all'), attribution: CARTO },
+    'carto-dark': { label: 'Dark', tiles: carto('dark_all'), attribution: CARTO },
+    'carto-voyager': { label: 'Voyager', tiles: carto('rastertiles/voyager'), attribution: CARTO },
+    'osm': { label: 'OpenStreetMap', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attribution: OSM },
+    'none': { label: 'None' },
+  };
+
+  // ------------------------------------------------------------------ helpers
+  const setStatus = (msg, err) => { const el = $('status'); el.textContent = msg || ''; el.className = err ? 'err' : ''; };
+  const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : null; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const fmt = v => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : +v.toFixed(2)).toString();
+  const boundsOf = c => [[c[0][0], c[2][1]], [c[1][0], c[0][1]]];     // corners TL,TR,BR,BL -> [[w,s],[e,n]]
+
+  function limits(prefix) {
+    const lo = num(prefix + '-min'), hi = num(prefix + '-max'), ok = lo !== null && hi !== null && hi > lo;
+    $(prefix + '-min').classList.toggle('bad', !ok); $(prefix + '-max').classList.toggle('bad', !ok);
+    return ok ? [lo, hi] : null;
+  }
+
+  function lut(key) {                 // palette -> 256 packed RGBA values, entry 0 transparent
+    if (S.luts[key]) return S.luts[key];
+    const hex = S.index.palettes[key], L = new Uint32Array(256);
+    for (let i = 0; i < 255; i++) {
+      const r = parseInt(hex.substr(i * 6, 2), 16), g = parseInt(hex.substr(i * 6 + 2, 2), 16), b = parseInt(hex.substr(i * 6 + 4, 2), 16);
+      L[i + 1] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+    }
+    return (S.luts[key] = L);
+  }
+
+  function gradient(key) {
+    const hex = S.index.palettes[key], stops = [];
+    for (let k = 0; k <= 16; k++) { const i = Math.round(k / 16 * 254); stops.push(`#${hex.substr(i * 6, 6)} ${k / 16 * 100}%`); }
+    return `linear-gradient(to right, ${stops.join(', ')})`;
+  }
+
+  // Fetch a PNG and return its exact RGBA bytes (no premultiplication or colour management).
+  let scratch = null;
+  async function pixels(url) {
+    let resp;
+    try { resp = await fetch(url, { mode: 'cors', credentials: 'omit' }); }
+    catch (e) { throw new Error('Could not reach the data server (network or CORS settings).'); }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url.replace(BASE, '')}`);
+    const bmp = await createImageBitmap(await resp.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const w = bmp.width, h = bmp.height;
+    scratch = scratch || document.createElement('canvas');
+    if (scratch.width !== w || scratch.height !== h) { scratch.width = w; scratch.height = h; }
+    const ctx = scratch.getContext('2d', { willReadFrequently: true });
+    ctx.clearRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0); bmp.close();
+    return { w, h, px: ctx.getImageData(0, 0, w, h).data };
+  }
+
+  // ------------------------------------------------------------------ data
+  function frameUrl(run, t) { return BASE + run.depth.path.replace('{t}', String(t).padStart(run.depth.pad, '0')); }
+
+  function loadFrame(run, t) {        // -> {w, h, v: Uint16Array of centimetres}
+    const key = run.id + '/' + t;
+    if (S.frames.has(key)) { const f = S.frames.get(key); S.frames.delete(key); S.frames.set(key, f); return Promise.resolve(f); }
+    if (S.inflight.has(key)) return S.inflight.get(key);
+    const p = pixels(frameUrl(run, t)).then(({ w, h, px }) => {
+      const n = w * h, v = new Uint16Array(n);
+      for (let i = 0, j = 0; i < n; i++, j += 4) v[i] = (px[j] << 8) | px[j + 1];
+      const f = { w, h, v };
+      S.frames.set(key, f);
+      while (S.frames.size > MAX_FRAMES) S.frames.delete(S.frames.keys().next().value);
+      return f;
+    }).finally(() => S.inflight.delete(key));
+    S.inflight.set(key, p);
+    return p;
+  }
+
+  async function loadTopo(path) {     // -> {w, h, z: Float32Array of metres, NaN = no data}
+    if (S.topo.has(path)) return S.topo.get(path);
+    const { w, h, px } = await pixels(BASE + path);
+    const n = w * h, z = new Float32Array(n);
+    for (let i = 0, j = 0; i < n; i++, j += 4) z[i] = px[j + 3] ? ((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]) / 100 - 1000 : NaN;
+    const d = { w, h, z }; S.topo.set(path, d);
+    return d;
+  }
+
+  async function loadTide(run) {
+    if (!S.tide.has(run.tide.path)) {
+      const r = await fetch(BASE + run.tide.path, { mode: 'cors', credentials: 'omit' });
+      if (!r.ok) throw new Error(`HTTP ${r.status} for ${run.tide.path}`);
+      S.tide.set(run.tide.path, await r.json());
+    }
+    return S.tide.get(run.tide.path);
+  }
+
+  // ------------------------------------------------------------------ rendering
+  function canvasFor(id, w, h) {
+    const cv = $('cv-' + id);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; S.images[id] = null; }
+    const ctx = cv.getContext('2d');
+    if (!S.images[id]) S.images[id] = ctx.createImageData(w, h);
+    return { ctx, img: S.images[id] };
+  }
+
+  function upload(id) {               // push the canvas to the map texture once (canvas source is not animated)
+    const src = S.map && S.map.getSource(id);
+    if (!src) return;
+    src.play();
+    S.map.once('render', () => src.pause());
+    S.map.triggerRepaint();
+  }
+
+  function renderDepth() {
+    const f = S.depthFrame, lim = limits('depth');
+    if (!f || !lim) return;
+    const { ctx, img } = canvasFor('depth', f.w, f.h);
+    const out = new Uint32Array(img.data.buffer), L = lut('depth:' + $('depth-cmap').value), v = f.v;
+    const lo = lim[0] * 100, sc = 254 / ((lim[1] - lim[0]) * 100), thr = Math.max(lo, 0);
+    for (let i = 0, n = v.length; i < n; i++) {
+      const x = v[i];
+      if (x <= thr) { out[i] = 0; continue; }          // dry, or at/below the chosen minimum: transparent
+      let k = (x - lo) * sc; k = k < 0 ? 0 : k > 254 ? 254 : k | 0;
+      out[i] = L[k + 1];
+    }
+    ctx.putImageData(img, 0, 0);
+    upload('depth');
+    legend('depth', lim, 'depth:' + $('depth-cmap').value);
+  }
+
+  function renderTopo() {
+    const d = S.topoData, lim = limits('topo'), on = $('topo-show').checked && !!d;
+    $('legend-topo').style.display = on ? '' : 'none';
+    if (S.map && S.map.getLayer('topo')) S.map.setLayoutProperty('topo', 'visibility', on ? 'visible' : 'none');
+    if (!on || !lim) return;
+    const { ctx, img } = canvasFor('topo', d.w, d.h);
+    const out = new Uint32Array(img.data.buffer), L = lut('topo:' + $('topo-cmap').value), z = d.z;
+    const lo = lim[0], sc = 254 / (lim[1] - lim[0]);
+    for (let i = 0, n = z.length; i < n; i++) {
+      const x = z[i];
+      if (x !== x) { out[i] = 0; continue; }           // NaN
+      let k = (x - lo) * sc; k = k < 0 ? 0 : k > 254 ? 254 : k | 0;
+      out[i] = L[k + 1];
+    }
+    ctx.putImageData(img, 0, 0);
+    upload('topo');
+    legend('topo', lim, 'topo:' + $('topo-cmap').value);
+  }
+
+  function legend(id, [lo, hi], key) {
+    const el = $('legend-' + id);
+    el.querySelector('.bar').style.background = gradient(key);
+    el.querySelector('.ticks').innerHTML = [0, .25, .5, .75, 1].map(f => `<span>${fmt(lo + f * (hi - lo))}</span>`).join('');
+  }
+
+  // Scrubbing: only the latest requested step is fetched, one at a time, so dragging the slider
+  // does not fire a request for every step it passes (keeps well inside the server's rate limit).
+  let wanted = null, pumping = false;
+  function requestFrame(t) {
+    S.t = t; $('time').value = t; $('time-label').textContent = S.run.times[t];
+    wanted = t;
+    if (!pumping) (async () => { pumping = true; while (wanted !== null) { const w = wanted; wanted = null; await showFrame(w); } pumping = false; })();
+  }
+
+  // Show time step t; returns once drawn (or superseded by a newer request).
+  async function showFrame(t) {
+    const run = S.run, tok = ++S.token;
+    S.t = t; $('time').value = t; $('time-label').textContent = run.times[t];
+    const slow = setTimeout(() => { if (tok === S.token) $('loading').style.display = 'block'; }, 300);
+    try {
+      const f = await loadFrame(run, t);
+      if (tok !== S.token) return;
+      S.depthFrame = f; renderDepth(); setStatus('');
+      if (S.playing) for (let i = 1; i <= PREFETCH; i++) loadFrame(run, (t + i) % run.n).catch(() => {});
+    } catch (e) {
+      if (tok === S.token) { setStatus(e.message, true); S.playing = false; syncPlay(); }
+    } finally {
+      clearTimeout(slow); if (tok === S.token) $('loading').style.display = 'none';
+    }
+  }
+
+  // ------------------------------------------------------------------ runs
+  async function selectRun(run) {
+    S.run = run; S.frames.clear();
+    const t = Math.min(S.t, run.n - 1);
+    $('time').max = run.n - 1; $('t-start').textContent = run.times[0]; $('t-end').textContent = run.times[run.n - 1];
+    const map = S.map;
+    map.getSource('depth').setCoordinates(run.depth.corners);
+    if (run.topo) {
+      map.getSource('topo').setCoordinates(run.topo.corners);
+      try { S.topoData = await loadTopo(run.topo.path); } catch (e) { S.topoData = null; setStatus(e.message, true); }
+    } else S.topoData = null;
+    renderTopo();
+    const td = run.tide;
+    map.getSource('tide').setData({ type: 'FeatureCollection', features: !td ? [] : td.names.map((name, i) => ({
+      type: 'Feature', properties: { i, name }, geometry: { type: 'Point', coordinates: [td.lon[i], td.lat[i]] } })) });
+    $('tide-show').disabled = !td;
+    if ($('popup').style.display === 'flex' && S.popupPoint != null && td) openPopup(S.popupPoint);
+    await showFrame(t);
+  }
+
+  function runFor(scenario, year) { return S.index.runs.find(r => r.scenario === scenario && r.year === year); }
+
+  function fillYears() {
+    const sc = $('scenario').value, cur = $('year').value;
+    const years = [...new Set(S.index.runs.filter(r => r.scenario === sc).map(r => r.year))].sort();
+    $('year').innerHTML = years.map(y => `<option>${y}</option>`).join('');
+    $('year').value = years.includes(cur) ? cur : years[0];
+    $('year').disabled = years.length < 2;
+  }
+
+  // ------------------------------------------------------------------ playback
+  function syncPlay() { $('play').innerHTML = S.playing ? '&#9208;' : '&#9654;'; }
+
+  async function play() {
+    S.playing = !S.playing; syncPlay();
+    while (S.playing) {
+      const start = performance.now();
+      await showFrame((S.t + 1) % S.run.n);          // wait for the frame: playback never outruns loading
+      const wait = 1000 / +$('fps').value - (performance.now() - start);
+      if (wait > 0) await sleep(wait);
+    }
+  }
+
+  // ------------------------------------------------------------------ water level popup
+  let plotlyPromise = null;
+  function plotly() {
+    if (window.Plotly) return Promise.resolve(window.Plotly);
+    return plotlyPromise || (plotlyPromise = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = PLOTLY_URL;
+      s.onload = () => res(window.Plotly); s.onerror = () => { plotlyPromise = null; rej(new Error('Could not load the chart library.')); };
+      document.head.appendChild(s);
+    }));
+  }
+
+  async function openPopup(i) {
+    const run = S.run;
+    try {
+      const [P, td] = await Promise.all([plotly(), loadTide(run)]);
+      const z = td.z[i];
+      let lo = Math.floor(Math.min(...z) / 0.5) * 0.5, hi = Math.ceil(Math.max(...z) / 0.5) * 0.5;
+      if (hi === lo) hi += 0.5;
+      S.popupPoint = i;
+      $('popup-title').textContent = `Water level at ${td.names[i]} (x ${td.x[i].toFixed(0)}, y ${td.y[i].toFixed(0)})`;
+      $('popup').style.display = 'flex';
+      await P.react($('popup-graph'), [{
+        x: td.times, y: z, type: 'scatter', mode: 'lines',
+        // smooth drawing only; hover snaps to the actual samples
+        line: { shape: 'spline', smoothing: 0.8, width: 2, color: '#1c6dd0' },
+        hovertemplate: '%{x|%d %b %Y %H:%M}<br><b>%{y:.3f} m</b><extra></extra>',
+      }], {
+        margin: { l: 55, r: 15, t: 10, b: 40 }, hovermode: 'x', showlegend: false, hoverdistance: -1,
+        paper_bgcolor: '#fff', plot_bgcolor: '#fff', font: { size: 12 },
+        xaxis: { showspikes: true, spikemode: 'across', spikethickness: 1, spikedash: 'dot', spikecolor: '#888', gridcolor: '#eef0f2' },
+        yaxis: { title: { text: 'Water level (m)' }, range: [lo, hi], dtick: 0.5, zeroline: true, zerolinecolor: '#bbb', gridcolor: '#eef0f2' },
+      }, { displaylogo: false, responsive: true });
+    } catch (e) { setStatus(e.message, true); }
+  }
+
+  function closePopup() { $('popup').style.display = 'none'; S.popupPoint = null; }
+
+  function initPopupDrag() {
+    let drag = null;
+    $('popup-head').addEventListener('pointerdown', e => {
+      if (e.target.id === 'popup-close') return;
+      const r = $('popup').getBoundingClientRect();
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      $('popup-head').setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    $('popup-head').addEventListener('pointermove', e => {
+      if (!drag) return;
+      const p = $('popup');
+      p.style.left = Math.min(Math.max(e.clientX - drag.dx, 60 - p.offsetWidth), innerWidth - 60) + 'px';
+      p.style.top = Math.min(Math.max(e.clientY - drag.dy, 0), innerHeight - 30) + 'px';
+    });
+    $('popup-head').addEventListener('pointerup', () => { drag = null; });
+    new ResizeObserver(() => { if (window.Plotly && $('popup').style.display === 'flex') Plotly.Plots.resize($('popup-graph')); }).observe($('popup'));
+    $('popup-close').addEventListener('click', closePopup);
+  }
+
+  // ------------------------------------------------------------------ map
+  function buildStyle() {
+    const sources = {}, layers = [{ id: 'bg', type: 'background', paint: { 'background-color': '#f2f3f5' } }];
+    for (const [k, b] of Object.entries(BASEMAPS)) {
+      if (!b.tiles) continue;
+      sources['bm-' + k] = { type: 'raster', tiles: b.tiles, tileSize: 256, maxzoom: 19, attribution: b.attribution };
+      layers.push({ id: 'bm-' + k, type: 'raster', source: 'bm-' + k, layout: { visibility: k === 'carto-light' ? 'visible' : 'none' } });
+    }
+    return { version: 8, sources, layers };
+  }
+
+  function setBasemap(key) {
+    for (const k of Object.keys(BASEMAPS)) if (S.map.getLayer('bm-' + k)) S.map.setLayoutProperty('bm-' + k, 'visibility', k === key ? 'visible' : 'none');
+  }
+
+  function fit() { S.map.fitBounds(boundsOf(S.run.depth.corners), { padding: 30, animate: false }); }
+
+  function addDataLayers(run) {
+    const map = S.map;
+    map.addSource('topo', { type: 'canvas', canvas: $('cv-topo'), coordinates: (run.topo || run.depth).corners, animate: false });
+    map.addLayer({ id: 'topo', type: 'raster', source: 'topo', paint: { 'raster-opacity': +$('topo-opacity').value, 'raster-fade-duration': 0 } });
+    map.addSource('depth', { type: 'canvas', canvas: $('cv-depth'), coordinates: run.depth.corners, animate: false });
+    map.addLayer({ id: 'depth', type: 'raster', source: 'depth', paint: { 'raster-opacity': +$('depth-opacity').value, 'raster-fade-duration': 0 } });
+    map.addSource('tide', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'tide', type: 'circle', source: 'tide', layout: { visibility: 'none' },
+      paint: { 'circle-radius': 6, 'circle-color': '#e8590c', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+
+    const hover = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+    map.on('mouseenter', 'tide', e => {
+      map.getCanvas().style.cursor = 'pointer';
+      const f = e.features[0];
+      hover.setLngLat(f.geometry.coordinates).setHTML(`<b>${f.properties.name}</b><br>click for water level time series`).addTo(map);
+    });
+    map.on('mouseleave', 'tide', () => { map.getCanvas().style.cursor = ''; hover.remove(); });
+    map.on('click', 'tide', e => openPopup(e.features[0].properties.i));
+  }
+
+  // ------------------------------------------------------------------ start
+  function initControls() {
+    const ix = S.index, first = ix.runs[0];
+    $('home').href = home;
+    $('title').textContent = ix.title; document.title = ix.title + ' – flood viewer';
+    const scenarios = [...new Set(ix.runs.map(r => r.scenario))];
+    $('scenario').innerHTML = scenarios.map(s => `<option>${s}</option>`).join('');
+    $('scenario').value = first.scenario; $('scenario').disabled = scenarios.length < 2;
+    fillYears(); $('year').value = first.year;
+    $('topo-cmap').innerHTML = ix.topo_scales.map(s => `<option>${s}</option>`).join('');
+    $('topo-cmap').value = ix.topo_scales.includes('Viridis') ? 'Viridis' : ix.topo_scales[0];
+    $('depth-cmap').innerHTML = ix.depth_scales.map(s => `<option>${s}</option>`).join('');
+    $('depth-cmap').value = ix.depth_scales.includes('Blues') ? 'Blues' : ix.depth_scales[0];
+    $('topo-min').value = 0; $('topo-max').value = first.topo ? first.topo.p95 : 10;
+    $('depth-min').value = 0; $('depth-max').value = first.depth.p95;
+    $('basemap').innerHTML = Object.entries(BASEMAPS).map(([k, b]) => `<option value="${k}">${b.label}</option>`).join('');
+
+    const onRun = () => { const r = runFor($('scenario').value, $('year').value); if (r && r !== S.run) selectRun(r); };
+    $('scenario').addEventListener('change', () => { fillYears(); onRun(); });
+    $('year').addEventListener('change', onRun);
+    for (const id of ['depth-min', 'depth-max', 'depth-cmap']) $(id).addEventListener('change', renderDepth);
+    for (const id of ['topo-min', 'topo-max', 'topo-cmap', 'topo-show']) $(id).addEventListener('change', renderTopo);
+    $('depth-opacity').addEventListener('input', e => S.map.setPaintProperty('depth', 'raster-opacity', +e.target.value));
+    $('topo-opacity').addEventListener('input', e => S.map.setPaintProperty('topo', 'raster-opacity', +e.target.value));
+    $('tide-show').addEventListener('change', e => S.map.setLayoutProperty('tide', 'visibility', e.target.checked ? 'visible' : 'none'));
+    $('basemap').addEventListener('change', e => setBasemap(e.target.value));
+    $('reset-view').addEventListener('click', fit);
+    $('time').addEventListener('input', e => requestFrame(+e.target.value));
+    $('play').addEventListener('click', play);
+    $('menu').addEventListener('click', () => $('side').classList.toggle('open'));
+    $('map').addEventListener('pointerdown', () => $('side').classList.remove('open'));
+    document.addEventListener('keydown', e => {
+      if (e.target.closest('input, select, textarea')) return;
+      if (e.code === 'Space') { e.preventDefault(); play(); }
+      else if (e.code === 'ArrowRight' && !S.playing) requestFrame((S.t + 1) % S.run.n);
+      else if (e.code === 'ArrowLeft' && !S.playing) requestFrame((S.t - 1 + S.run.n) % S.run.n);
+    });
+    initPopupDrag();
+  }
+
+  async function start() {
+    try {
+      const r = await fetch(BASE + 'index.json', { mode: 'cors', credentials: 'omit', cache: 'no-cache' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      S.index = await r.json();
+    } catch (e) {
+      setStatus(`Could not load ${BASE}index.json (${e.message}). Check the data URL and the CORS settings.`, true);
+      return;
+    }
+    initControls();
+    const first = S.index.runs[0];
+    S.map = new maplibregl.Map({
+      container: 'map', style: buildStyle(), bounds: boundsOf(first.depth.corners),
+      fitBoundsOptions: { padding: 30 }, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
+    });
+    S.map.touchZoomRotate.disableRotation();
+    S.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    S.map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
+    S.map.on('error', e => { if (!(e.sourceId || '').startsWith('bm-')) console.error('map:', e.error && e.error.message); });
+    // Start on 'style.load', not 'load': 'load' waits for basemap tiles and never fires if the tile server is unreachable.
+    const ready = () => {
+      if (S.started) return; S.started = true;
+      addDataLayers(first);
+      selectRun(first).catch(e => setStatus(e.message, true));
+    };
+    if (S.map.isStyleLoaded()) ready(); else S.map.once('style.load', ready);
+    window.floodViewer = S;            // handy for debugging in the console
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>
